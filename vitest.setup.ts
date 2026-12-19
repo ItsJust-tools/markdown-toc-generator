@@ -9,19 +9,29 @@ HTMLAnchorElement.prototype.click = function click(this: HTMLAnchorElement) {
   return originalClick.call(this);
 };
 
-// jsdom 31 implements URL.createObjectURL/revokeObjectURL against its own Blob
-// internals, but the vitest jsdom environment exposes Node's Blob to test code,
-// so the calls throw ("Vitest cannot read the bytes of a jsdom Blob"). The
-// exporter tests stub the whole canvas/Image/toBlob plumbing, so fake object
-// URLs are never fetched. Stub unconditionally: under vitest the methods exist
-// (jsdom's own) yet still throw, so a typeof guard would keep the bug.
+// The export pipeline calls URL.createObjectURL(blob) to hand a rendered
+// image to <img> for measurement. jsdom 31 implements those methods, but in
+// the vitest jsdom environment the Blob passed in is a Node Blob, so jsdom's
+// own implementation throws ("Vitest cannot read the bytes of a jsdom Blob").
+// The export tests stub the whole canvas/Image/toBlob plumbing, so the fake
+// object URLs are never fetched — unconditionally replace the methods with
+// harmless stand-ins returning unique blob: URLs.
+let objectUrlCounter = 0;
+const createdObjectUrls = new Set<string>();
 Object.defineProperty(URL, 'createObjectURL', {
-  value: () => 'blob:mock-object-url',
+  value: (): string => {
+    objectUrlCounter += 1;
+    const url = `blob:mock-object-url/${objectUrlCounter}`;
+    createdObjectUrls.add(url);
+    return url;
+  },
   writable: true,
   configurable: true,
 });
 Object.defineProperty(URL, 'revokeObjectURL', {
-  value: () => {},
+  value: (url?: string): void => {
+    if (url) createdObjectUrls.delete(url);
+  },
   writable: true,
   configurable: true,
 });
